@@ -1,4 +1,4 @@
-"""Builds dark_mode.svg and light_mode.svg: ASCII portrait + neofetch-style info panel."""
+﻿"""Builds dark_mode.svg and light_mode.svg: dithered portrait + neofetch-style info panel."""
 import datetime as dt
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -11,15 +11,15 @@ ROOT = HERE.parent
 FONT_SIZE = 13
 LINE_H = 16
 CHAR_W = 7.8  # widest likely monospace fallback at 13px (Menlo, Courier)
-ART_CHAR_W = 7.3  # portrait column budget; GAP absorbs wider fonts
+PX = 3  # size of one portrait pixel; bitmaps come from card/make_portrait.py
 PAD = 24
 GAP = 36
 INFO_W = 60  # characters per info line
 
 THEMES = {
-    "dark": dict(bg="#0d1117", border="#30363d", ascii="#c9d1d9", key="#ffa657",
+    "dark": dict(bg="#0d1117", border="#30363d", ascii="#7d9bff", key="#ffa657",
                  val="#a5d6ff", dots="#6e7681", head="#f0f6fc"),
-    "light": dict(bg="#ffffff", border="#d0d7de", ascii="#24292f", key="#953800",
+    "light": dict(bg="#ffffff", border="#d0d7de", ascii="#2b59ff", key="#953800",
                   val="#0a3069", dots="#8c959f", head="#1f2328"),
 }
 
@@ -96,16 +96,32 @@ def render_row(row):
     raise ValueError(kind)
 
 
+def pixel_path(art):
+    """One path for the whole bitmap: each horizontal run of pixels becomes one rectangle."""
+    parts = []
+    for y, line in enumerate(art):
+        x = 0
+        while x < len(line):
+            if line[x] == "1":
+                start = x
+                while x < len(line) and line[x] == "1":
+                    x += 1
+                parts.append(f"M{start} {y}h{x - start}v1h-{x - start}z")
+            else:
+                x += 1
+    return "".join(parts)
+
+
 def svg(theme, art, info):
     c = THEMES[theme]
-    art_cols = max(len(line) for line in art)
-    info_x = PAD + art_cols * ART_CHAR_W + GAP
+    art_w, art_h = len(art[0]) * PX, len(art) * PX
+    info_x = PAD + art_w + GAP
     width = round(info_x + INFO_W * CHAR_W + PAD)
-    n = max(len(art), len(info))
-    height = PAD * 2 + n * LINE_H
-    art_top = (n - len(art)) // 2
-    info_top = (n - len(info)) // 2
-    y = lambda i: PAD + (i + 1) * LINE_H - 4
+    inner = max(art_h, len(info) * LINE_H)
+    height = PAD * 2 + inner
+    art_y = PAD + (inner - art_h) // 2
+    info_y0 = PAD + (inner - len(info) * LINE_H) // 2
+    y = lambda i: info_y0 + (i + 1) * LINE_H - 4
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
         f'viewBox="0 0 {width} {height}" font-family="ConsolasFallback,Consolas,Menlo,\'Courier New\',monospace" '
@@ -113,14 +129,14 @@ def svg(theme, art, info):
         f"<style>.a{{fill:{c['ascii']}}} .k{{fill:{c['key']}}} .v{{fill:{c['val']}}} "
         f".d{{fill:{c['dots']}}} .h{{fill:{c['head']};font-weight:bold}} text{{fill:{c['head']}}}</style>",
         f'<rect x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="12" fill="{c["bg"]}" stroke="{c["border"]}"/>',
-        '<text class="a" xml:space="preserve">',
+        f'<path class="a" shape-rendering="crispEdges" transform="translate({PAD} {art_y}) scale({PX})" '
+        f'd="{pixel_path(art)}"/>',
+        '<text xml:space="preserve">',
     ]
-    out += [f'<tspan x="{PAD}" y="{y(art_top + i)}">{escape(line)}</tspan>' for i, line in enumerate(art)]
-    out += ["</text>", '<text xml:space="preserve">']
     for i, row in enumerate(info):
         body = render_row(row)
         if body:
-            out.append(f'<tspan x="{info_x:.0f}" y="{y(info_top + i)}">{body}</tspan>')
+            out.append(f'<tspan x="{info_x:.0f}" y="{y(i)}">{body}</tspan>')
     out += ["</text>", "</svg>"]
     return "\n".join(out) + "\n"
 
@@ -128,7 +144,7 @@ def svg(theme, art, info):
 def main():
     info = rows(dt.date.today())
     for theme in THEMES:
-        art = (HERE / f"ascii_{theme}.txt").read_text(encoding="utf-8").splitlines()
+        art = (HERE / f"portrait_{theme}.txt").read_text(encoding="utf-8").splitlines()
         (ROOT / f"{theme}_mode.svg").write_text(svg(theme, art, info), encoding="utf-8")
 
 
